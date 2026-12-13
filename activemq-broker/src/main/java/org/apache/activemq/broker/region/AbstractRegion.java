@@ -26,6 +26,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
 
 import javax.jms.IllegalStateException;
+import javax.jms.InvalidDestinationException;
 import javax.jms.JMSException;
 
 import org.apache.activemq.DestinationDoesNotExistException;
@@ -243,7 +244,10 @@ public abstract class AbstractRegion implements Region {
                     ConnectionContext originalContext = sub.getContext() != null ? sub.getContext() : context;
                     dest.addSubscription(originalContext, sub);
                     rc.add(sub);
-                } catch (SecurityException e) {
+                } catch (SecurityException | InvalidDestinationException e) {
+                    // a wildcard subscription is not allowed to join destinations it is
+                    // not authorized for, such as temporary destinations owned by another
+                    // connection; skip those rather than failing the destination creation
                     if (sub.isWildcard()) {
                         LOG.debug("Subscription denied for {} to destination {}: {}",
                                 sub, dest.getActiveMQDestination(), e.getMessage());
@@ -405,7 +409,10 @@ public abstract class AbstractRegion implements Region {
                 try {
                     dest.addSubscription(context, sub);
                     removeList.add(dest);
-                } catch (SecurityException e){
+                } catch (SecurityException | InvalidDestinationException e){
+                    // InvalidDestinationException: a temporary destination owned by another
+                    // connection rejected the subscription, treat it like an authorization
+                    // failure so the rejected subscription is not left tracked by the region
                     if (sub.isWildcard()) {
                         LOG.debug("Subscription denied for {} to destination {}: {}",
                                 sub, dest.getActiveMQDestination(), e.getMessage());
